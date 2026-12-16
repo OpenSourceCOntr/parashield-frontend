@@ -80,6 +80,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Arm auto-dismiss timers in an effect so the scheduling happens after the
+  // commit, never inside a setState updater. The timers.current.has() guard
+  // prevents double-arming when React Strict Mode runs effects twice (#1004).
+  useEffect(() => {
+    for (const toast of toasts) {
+      if (timers.current.has(toast.id)) continue;
+      if (!toast.duration || toast.duration <= 0) continue;
+      timers.current.set(
+        toast.id,
+        setTimeout(() => dismiss(toast.id), toast.duration),
+      );
+    }
+  }, [toasts, dismiss]);
+
   return (
     <ToastContext.Provider value={{ toasts, show, dismiss }}>
       {children}

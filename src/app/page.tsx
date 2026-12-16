@@ -257,7 +257,13 @@ export default function HomePage() {
         {compareIds.size > 0 && (
           <div className="fixed bottom-6 left-1/2 z-30 -translate-x-1/2 rounded-full border border-white/10 bg-gray-900/95 px-6 py-3 shadow-2xl backdrop-blur-md">
             <div className="flex items-center gap-4">
-              <span className="text-sm text-gray-300">
+              {/* Polite live region so screen readers announce selection changes (#1040) */}
+              <span
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className="text-sm text-gray-300"
+              >
                 {compareIds.size} of 3 selected
               </span>
               <button

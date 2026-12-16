@@ -26,9 +26,9 @@ export function parseEnumParam<T extends string>(
 
 /** Parses a zero-based page index; anything that isn't a sane non-negative integer becomes 0. */
 export function parsePageParam(value: string | null | undefined, max = MAX_PAGE_PARAM): number {
-  if (value == null || !/^\d{1,6}$/.test(value)) return 0;
+  if (value == null || !/^\d+$/.test(value)) return 0;
   const n = Number(value);
-  return n <= max ? n : 0;
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : 0;
 }
 
 /** Strips control/invisible characters, trims, and caps the length of a free-text search param. */

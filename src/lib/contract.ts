@@ -10,7 +10,7 @@ import {
   scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
-import type { Transaction } from '@stellar/stellar-sdk';
+import type { Transaction, FeeBumpTransaction } from '@stellar/stellar-sdk';
 import { SOROBAN_RPC_URL, POLICY_CONTRACT_ID, CLAIMS_CONTRACT_ID, NETWORK_PASSPHRASE } from './constants';
 import { signTransaction } from './stellar';
 import { ContractError, StateArchivedError } from './errors';
@@ -264,6 +264,48 @@ export async function buildBuyPolicyTx(
 const TX_POLL_INTERVAL_MS = 3_000;
 /** One confirmation budget shared by every submit path (#904). */
 export const TX_CONFIRM_TIMEOUT_MS = 30_000;
+
+const SUBMIT_RETRY_DELAY_MS = 1_500;
+const SUBMIT_MAX_RETRIES    = 3;
+
+/**
+ * Submits a signed transaction and returns the hash to pass to
+ * confirmTransaction (#988). Handles all four statuses sendTransaction
+ * can return:
+ *  - PENDING   → normal path, hash is ready for polling
+ *  - DUPLICATE → already in-flight; proceed with the same hash
+ *  - ERROR     → network rejected; throw ContractError
+ *  - TRY_AGAIN_LATER → queue full; back off and retry up to SUBMIT_MAX_RETRIES
+ */
+async function submitWithRetry(
+  signedTx: Transaction | FeeBumpTransaction,
+  errorMessage: string,
+  retriesLeft = SUBMIT_MAX_RETRIES,
+): Promise<string> {
+  const submitResult = await getRpc().sendTransaction(signedTx);
+
+  switch (submitResult.status) {
+    case 'PENDING':
+    case 'DUPLICATE':
+      return submitResult.hash;
+    case 'ERROR':
+      throw new ContractError(errorMessage, submitResult.hash, submitResult.errorResult);
+    case 'TRY_AGAIN_LATER':
+      if (retriesLeft <= 0) {
+        throw new ContractError(
+          'The network is busy. Please try again in a moment.',
+          submitResult.hash,
+        );
+      }
+      await new Promise<void>((r) => setTimeout(r, SUBMIT_RETRY_DELAY_MS));
+      return submitWithRetry(signedTx, errorMessage, retriesLeft - 1);
+    default:
+      throw new ContractError(
+        `Unexpected submission status: ${(submitResult as { status: string }).status}`,
+        submitResult.hash,
+      );
+  }
+}
 
 /**
  * Polls `getTransaction` until the transaction succeeds, fails, or

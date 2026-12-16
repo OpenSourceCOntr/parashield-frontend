@@ -13,6 +13,7 @@ import { Badge } from '@/components/Badge';
 import { Listbox, type ListboxOption } from '@/components/Listbox';
 import { parseEnumParam, parsePageParam, sanitizeSearchParam, MAX_SEARCH_QUERY_LENGTH } from '@/lib/queryParams';
 import Link from 'next/link';
+import { formatUSDC } from '@/lib/format';
 
 type Filter = 'All' | 'Active' | 'Pending' | 'Processing' | 'Expired' | 'Claimed' | 'Cancelled';
 type SortOption = 'newest' | 'oldest' | 'amount-high' | 'amount-low' | 'expiry';
@@ -429,8 +430,8 @@ export default function PoliciesPage() {
       ) : filteredByStatus.length === 0 ? (
         <EmptyState
           icon="🔍"
-          title={`No ${filter.toLowerCase()} policies`}
-          description="Try a different filter to see your other policies."
+          title={searchQuery.trim() ? 'No matching policies' : `No ${filter.toLowerCase()} policies`}
+          description={searchQuery.trim() ? 'Try a different search term or filter.' : 'Try a different filter to see your other policies.'}
         />
       ) : searchedPolicies.length === 0 ? (
         <EmptyState

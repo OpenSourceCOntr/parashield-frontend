@@ -2,6 +2,7 @@ import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
 import { ApiError } from './errors';
 import { API_URL, AUTH_TOKEN_STORAGE_KEY } from './constants';
 import storage from './storage';
+import { reportRequestFailure, reportRequestSuccess } from './networkStatus';
 import type { Product, Policy, Claim, OracleReading, PoolStats, PoolShareInfo, ProtocolStats, ApiResponse, PaginatedResponse } from '@/types';
 import { invalidatePolicyCache } from './policyCache';
 import { reportRequestFailure, reportRequestSuccess } from './networkStatus';
@@ -50,6 +51,8 @@ client.interceptors.response.use(
     else if (err.code === AxiosError.ERR_NETWORK) reportRequestFailure();
 
     const status  = err.response?.status ?? 0;
+    if (status === 0) reportRequestFailure();
+    else reportRequestSuccess();
     if (status === 401) {
       storage.removeSession(AUTH_TOKEN_STORAGE_KEY);
       if (onAuthError) onAuthError();

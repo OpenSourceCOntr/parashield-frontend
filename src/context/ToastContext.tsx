@@ -3,6 +3,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useRef,
   useState,
   useCallback,
@@ -69,15 +70,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       ? duration + A11Y_EXTRA_DURATION_MS
       : duration;
 
+    // Generate id outside the updater: Strict Mode double-invokes updaters, so
+    // placing createToastId() (or setTimeout) inside would create two timers
+    // for one toast and leak the first (#1004).
+    const id = createToastId();
     setToasts((prev: Toast[]) => {
       if (prev.some((t) => t.message === message)) return prev;
-      const id = createToastId();
-      if (effectiveDuration > 0) {
-        timers.current.set(id, setTimeout(() => dismiss(id), effectiveDuration));
-      }
       return [...prev, { id, message, variant, duration: effectiveDuration }];
     });
-  }, [dismiss]);
+  }, []);
 
   return (
     <ToastContext.Provider value={{ toasts, show, dismiss }}>

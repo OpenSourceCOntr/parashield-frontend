@@ -65,10 +65,10 @@ export function setPostHogReady(ready: boolean): void {
   const pending = eventQueue;
   eventQueue = [];
   bufferOverflowWarned = false;
-  for (const { properties, url } of pending) {
-    posthog.capture('$pageview', {
-      $current_url: url,
-      ...properties
+  for (const { event, properties, url } of pending) {
+    posthog.capture(event, {
+      ...(url ? { $current_url: url } : {}),
+      ...properties,
     });
   }
 }
@@ -112,16 +112,7 @@ export function page(name: string, properties?: EventProperties): void {
     return;
   }
 
-  if (eventQueue.length >= MAX_BUFFERED_EVENTS) {
-    if (!bufferOverflowWarned) {
-      bufferOverflowWarned = true;
-      console.warn(
-        `[analytics] PostHog has not loaded; buffered ${MAX_BUFFERED_EVENTS} pageviews and is now dropping further pageviews.`,
-      );
-    }
-    return;
-  }
-  eventQueue.push({ event: '$pageview', properties: properties ?? {}, url: window.location.href });
+  enqueue({ event: '$pageview', properties: properties ?? {}, url: window.location.href });
 }
 
 // Last route a pageview was recorded for (#711). The route-change effect is the

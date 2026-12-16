@@ -2,6 +2,7 @@ import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
 import { ApiError } from './errors';
 import { API_URL, AUTH_TOKEN_STORAGE_KEY } from './constants';
 import storage from './storage';
+import { reportRequestFailure, reportRequestSuccess } from './networkStatus';
 import type { Product, Policy, Claim, OracleReading, PoolStats, PoolShareInfo, ProtocolStats, ApiResponse, PaginatedResponse } from '@/types';
 
 let onAuthError: (() => void) | null = null;
@@ -40,9 +41,11 @@ function parseRetryAfter(value: unknown): number | undefined {
 }
 
 client.interceptors.response.use(
-  (res) => res,
+  (res) => { reportRequestSuccess(); return res; },
   (err: AxiosError<{ message?: string; error?: string }>) => {
     const status  = err.response?.status ?? 0;
+    if (status === 0) reportRequestFailure();
+    else reportRequestSuccess();
     if (status === 401) {
       storage.removeSession(AUTH_TOKEN_STORAGE_KEY);
       if (onAuthError) onAuthError();

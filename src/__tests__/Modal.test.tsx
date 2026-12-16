@@ -137,4 +137,45 @@ describe('Modal', () => {
     const dialog = screen.getByRole('dialog');
     expect(document.body.contains(dialog)).toBe(true);
   });
+
+  it('falls back to <main> when trigger is removed from DOM before close (#1012)', () => {
+    // Simulate a trigger that gets removed by a list re-render while the modal
+    // is open — isConnected will be false when the cleanup runs.
+    const main = document.createElement('main');
+    main.tabIndex = -1;
+    document.body.appendChild(main);
+
+    const TriggerRemoved = () => {
+      const [open, setOpen] = useState(false);
+      const [triggerMounted, setTriggerMounted] = useState(true);
+      return (
+        <>
+          {triggerMounted && (
+            <button
+              onClick={() => {
+                setOpen(true);
+                setTriggerMounted(false);
+              }}
+            >
+              Open and remove
+            </button>
+          )}
+          <Modal {...defaultProps} open={open} onClose={() => setOpen(false)}>
+            <div>Content</div>
+          </Modal>
+        </>
+      );
+    };
+
+    render(<TriggerRemoved />);
+    const btn = screen.getByText('Open and remove');
+    btn.focus();
+    fireEvent.click(btn);
+
+    // Trigger is now gone; close the modal via Escape
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.activeElement).toBe(main);
+
+    main.remove();
+  });
 });

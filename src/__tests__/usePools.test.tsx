@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePools } from '../hooks/usePools';
 import { renderHook, flushMicrotasks } from './renderHook';
 import type { PoolStats } from '../types';
@@ -68,6 +69,24 @@ describe('usePools', () => {
 
     expect(hook.current.pools).toEqual(updatedPools);
     expect(hook.current.error).toBeNull();
+  });
+
+  it('drops a late response from a superseded load (#929)', async () => {
+    let resolveFirst!: (value: PoolStats[]) => void;
+    const stale = [makePoolStats({ id: 'stale' })];
+    const fresh = [makePoolStats({ id: 'fresh' })];
+    fetchPoolStats
+      .mockImplementationOnce(() => new Promise<PoolStats[]>((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce(fresh);
+
+    const hook = renderHook(() => usePools());
+    await hook.current.refetch();
+    expect(hook.current.pools).toEqual(fresh);
+
+    resolveFirst(stale);
+    await flushMicrotasks();
+
+    expect(hook.current.pools).toEqual(fresh);
   });
 
   it('returns empty pools array on initial load before data arrives', () => {

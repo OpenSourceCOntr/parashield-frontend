@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   safeBigInt,
   stroopsToDisplay,
@@ -21,6 +22,18 @@ describe('stroopsToDisplay', () => {
 
   it('handles bigint input', () => {
     expect(stroopsToDisplay(50000000n)).toBe('5.00');
+  });
+
+  // #924 — a non-integer number used to reach BigInt() and throw RangeError.
+  it('returns — for non-integer numbers instead of throwing', () => {
+    expect(stroopsToDisplay(1.5)).toBe('—');
+    expect(stroopsToDisplay(Number.NaN)).toBe('—');
+    expect(stroopsToDisplay(Number.POSITIVE_INFINITY)).toBe('—');
+  });
+
+  it('formats integer numbers like the equivalent string', () => {
+    expect(stroopsToDisplay(10000000)).toBe('1.00');
+    expect(stroopsToDisplay(-25000000)).toBe('-2.50');
   });
 
   it('respects decimal precision', () => {
@@ -87,6 +100,24 @@ describe('formatUSDC', () => {
   it('omits symbol when showSymbol is false', () => {
     expect(formatUSDC('10000000', false)).toBe('1.00');
   });
+
+  // #937 — zero is an amount; missing data is a placeholder, never "— USDC".
+  it('renders zero as a real amount', () => {
+    expect(formatUSDC('0')).toBe('0.00 USDC');
+    expect(formatUSDC(0n, false)).toBe('0.00');
+  });
+
+  it('renders null and undefined as the bare placeholder', () => {
+    expect(formatUSDC(null)).toBe('—');
+    expect(formatUSDC(undefined)).toBe('—');
+    expect(formatUSDC(null, false)).toBe('—');
+  });
+
+  it('renders unparseable input as the bare placeholder, not "— USDC"', () => {
+    expect(formatUSDC('')).toBe('—');
+    expect(formatUSDC('1.5')).toBe('—');
+    expect(formatUSDC('abc')).not.toContain('USDC');
+  });
 });
 
 describe('shortenAddress', () => {
@@ -136,6 +167,17 @@ describe('formatDateTime', () => {
 
   it('returns — for undefined', () => {
     expect(formatDateTime(undefined as unknown as number)).toBe('—');
+  });
+
+  it('omits the timezone by default', () => {
+    expect(formatDateTime(1720000000)).not.toMatch(/UTC|GMT|[A-Z]{3,4}$/);
+  });
+
+  it('appends a timezone indicator when withTimeZone is set', () => {
+    const plain = formatDateTime(1720000000);
+    const zoned = formatDateTime(1720000000, { withTimeZone: true });
+    expect(zoned.startsWith(plain)).toBe(true);
+    expect(zoned.length).toBeGreaterThan(plain.length);
   });
 });
 

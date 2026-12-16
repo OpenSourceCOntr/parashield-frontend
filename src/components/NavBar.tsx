@@ -7,6 +7,7 @@ import { Menu, X } from 'lucide-react';
 import { LogoWordmark } from './Logo';
 import { WalletButton } from './WalletButton';
 import { useKeyboardShortcut } from '@/hooks/useKeyboardShortcut';
+import { SHORTCUTS } from '@/lib/shortcuts';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { KeyboardShortcutHelpModal } from './KeyboardShortcutHelpModal';
 import { useTheme } from '@/context/ThemeContext';
@@ -31,14 +32,21 @@ export function NavBar() {
   const pathname = usePathname();
   const mobileMenuRef = useFocusTrap(mobileMenuOpen);
 
-  useKeyboardShortcut('Escape', () => {
-    if (shortcutsOpen) setShortcutsOpen(false);
-    else setMobileMenuOpen(false);
+  // Guards against a no-op state update on every Escape press when neither
+  // panel is open (#459) -- React 18 already bails out of re-rendering for a
+  // same-value primitive setState, but being explicit here means this stays
+  // true even if these ever become non-primitive state.
+  useKeyboardShortcut(SHORTCUTS.close.key, () => {
+    if (shortcutsOpen) {
+      setShortcutsOpen(false);
+    } else if (mobileMenuOpen) {
+      setMobileMenuOpen(false);
+    }
   });
-  useKeyboardShortcut('?', () => setShortcutsOpen(true));
+  useKeyboardShortcut(SHORTCUTS.showHelp.key, () => setShortcutsOpen(true));
 
   return (
-    <nav className="sticky top-0 z-40 border-b border-gray-200 dark:border-white/10 bg-white/90 dark:bg-gray-950/90 backdrop-blur-md">
+    <nav className="sticky top-0 z-(--z-sticky) border-b border-gray-200 dark:border-white/10 bg-white/90 dark:bg-gray-950/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
         <Link href="/">
           <LogoWordmark size={28} />
@@ -65,7 +73,9 @@ export function NavBar() {
           <button
             onClick={toggle}
             className="text-gray-400 hover:text-white transition-colors"
+            aria-pressed={theme === 'dark'}
             aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           >
             <div className="relative w-5 h-5 inline-block">
               {theme === 'dark' ? (
@@ -82,14 +92,21 @@ export function NavBar() {
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-nav"
             aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            title={mobileMenuOpen ? 'Close menu' : 'Open menu'}
           >
             {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
         </div>
       </div>
 
-      {mobileMenuOpen && (
-        <div id="mobile-nav" ref={mobileMenuRef} className="md:hidden border-t border-gray-200 dark:border-white/10 bg-white dark:bg-gray-950">
+      {/* Always rendered (hidden when closed) so the toggle's aria-controls
+          never points at a missing element (#692). */}
+      <div
+        id="mobile-nav"
+        ref={mobileMenuRef}
+        hidden={!mobileMenuOpen}
+        className="md:hidden border-t border-gray-200 dark:border-white/10 bg-white dark:bg-gray-950"
+      >
           <div className="px-6 py-4 space-y-3">
             {NAV_LINKS.map(({ href, label }) => (
               <Link
@@ -107,8 +124,7 @@ export function NavBar() {
               </Link>
             ))}
           </div>
-        </div>
-      )}
+      </div>
       <KeyboardShortcutHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </nav>
   );

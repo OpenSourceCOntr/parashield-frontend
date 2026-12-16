@@ -9,6 +9,7 @@ import { SkeletonCard } from '@/components/Skeleton';
 import { EmptyState } from '@/components/EmptyState';
 import { Badge } from '@/components/Badge';
 import Link from 'next/link';
+import { formatUSDC } from '@/lib/format';
 
 type Filter = 'All' | 'Active' | 'Pending' | 'Processing' | 'Expired' | 'Claimed' | 'Cancelled';
 
@@ -18,6 +19,7 @@ export default function PoliciesPage() {
   const { address, connected } = useWallet();
   const { policies, loading, error, refetch } = usePolicies(address);
   const [filter, setFilter]    = useState<Filter>('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage]        = useState(0);
   const POLICIES_PER_PAGE = 12;
 
@@ -44,9 +46,23 @@ export default function PoliciesPage() {
     Cancelled:  statusCounts['Cancelled']  ?? 0,
   };
 
-  const filteredPolicies = filter === 'All'
+  const filteredByStatus = filter === 'All'
     ? policies
     : policies.filter((p) => p.status === filter);
+
+  const filteredPolicies = searchQuery.trim()
+    ? (() => {
+        const q = searchQuery.trim().toLowerCase();
+        return filteredByStatus.filter((p) =>
+          p.id.toLowerCase().includes(q) ||
+          p.status.toLowerCase().includes(q) ||
+          // Compare against the USDC-formatted display value, not the raw stroop string.
+          // Raw stroop substrings (e.g. "100") would otherwise match unrelated amounts (#1037).
+          formatUSDC(p.coverage).toLowerCase().includes(q) ||
+          (p.product?.name?.toLowerCase().includes(q) ?? false),
+        );
+      })()
+    : filteredByStatus;
 
   const totalPages = Math.ceil(filteredPolicies.length / POLICIES_PER_PAGE);
   const paginatedPolicies = filteredPolicies.slice(page * POLICIES_PER_PAGE, (page + 1) * POLICIES_PER_PAGE);
@@ -72,6 +88,18 @@ export default function PoliciesPage() {
           ))}
         </div>
       </div>
+
+      {policies.length > 0 && (
+        <div className="mb-4">
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(0); }}
+            placeholder="Search by ID, status, coverage (USDC), or product…"
+            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-white placeholder:text-gray-500 focus:border-teal-500/50 focus:outline-none focus:ring-1 focus:ring-teal-500/30 transition-colors"
+          />
+        </div>
+      )}
 
       {policies.length > 0 && (
         <div className="mb-6 flex flex-wrap gap-2">
@@ -130,8 +158,8 @@ export default function PoliciesPage() {
       ) : filteredPolicies.length === 0 ? (
         <EmptyState
           icon="🔍"
-          title={`No ${filter.toLowerCase()} policies`}
-          description="Try a different filter to see your other policies."
+          title={searchQuery.trim() ? 'No matching policies' : `No ${filter.toLowerCase()} policies`}
+          description={searchQuery.trim() ? 'Try a different search term or filter.' : 'Try a different filter to see your other policies.'}
         />
       ) : (
         <>

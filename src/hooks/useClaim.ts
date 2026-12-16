@@ -4,12 +4,19 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { fetchClaim, fetchUserClaims, submitClaim as recordClaimSubmission } from '@/lib/api';
 import type { Claim } from '@/types';
 import { toUserMessage } from '@/lib/errors';
-import { invokeSubmitClaim } from '@/lib/contract';
+import { invokeSubmitClaim, type TxStage } from '@/lib/contract';
 import { useWallet } from '@/hooks/useWallet';
 import { useToast } from '@/context/ToastContext';
 import { CLAIM_POLL_INTERVAL_MS, CLAIM_POLL_MAX_ATTEMPTS } from '@/lib/constants';
+import { devError } from '@/lib/devConsole';
 
 type ClaimStep = 'idle' | 'submitting' | 'polling' | 'done' | 'timeout' | 'error';
+
+/**
+ * Finer-grained progress for a claim submitted in this session, for the
+ * step-by-step tracker. Stays null for a claim loaded from history.
+ */
+export type ClaimProgress = TxStage | 'recording' | 'processing' | 'complete';
 
 export function useClaim(policyId?: string) {
   const { address } = useWallet();
@@ -18,12 +25,19 @@ export function useClaim(policyId?: string) {
   const [claimId, setClaimId] = useState<string | null>(null);
   const [claim,   setClaim]   = useState<Claim | null>(null);
   const [error,   setError]   = useState<string | null>(null);
+  const [progress, setProgress] = useState<ClaimProgress | null>(null);
 
-  const cancelledRef = useRef(false);
+  // Set once on unmount and never cleared: a later submit (e.g. from a stale
+  // closure held by a parent) must not re-enable an unmounted hook (#920).
+  const unmountedRef = useRef(false);
+  // Bumped by every submit and by reset(). An in-flight submit only touches
+  // state while it is still the latest generation, so a newer submit or a
+  // reset() silences the older one's callbacks (#920).
+  const submitGenRef = useRef(0);
 
   useEffect(() => {
     return () => {
-      cancelledRef.current = true;
+      unmountedRef.current = true;
     };
   }, []);
 
@@ -57,7 +71,7 @@ export function useClaim(policyId?: string) {
           setClaimId(null);
         }
       } catch (err) {
-        console.error('Failed to fetch existing claim:', err);
+        devError('Failed to fetch existing claim:', err);
       }
     }
 
@@ -78,22 +92,23 @@ export function useClaim(policyId?: string) {
     let count = 0;
 
     async function poll() {
-      if (cancelledRef.current) return;
+      if (!active || unmountedRef.current) return;
       try {
         const result = await fetchClaim(currentClaimId);
-        // Re-check after await — reset() may have fired while the fetch was in-flight
-        if (!active || cancelledRef.current) return;
+        // Re-check after await — reset() (which changes `step`, ending this
+        // effect) or unmount may have happened while the fetch was in-flight.
+        if (!active || unmountedRef.current) return;
         if (result) {
-          if (cancelledRef.current) return;
           setClaim(result);
           if (result.status === 'Paid' || result.status === 'Rejected') {
             setStep('done');
+            setProgress((p) => (p ? 'complete' : p));
             return;
           }
         }
       } catch (err) {
-        if (cancelledRef.current) return;
-        console.error('Error polling claim:', err);
+        if (!active || unmountedRef.current) return;
+        devError('Error polling claim:', err);
       }
 
       count++;
@@ -120,12 +135,19 @@ export function useClaim(policyId?: string) {
   // silently done the wrong thing if a future caller ever passed different
   // values to useClaim() and submit().
   const submit = useCallback(async (claimant: string, submitPolicyId: string) => {
-    cancelledRef.current = false;
+    if (unmountedRef.current) return { error: null };
+    const gen = ++submitGenRef.current;
+    const isStale = () => unmountedRef.current || gen !== submitGenRef.current;
+
     setStep('submitting');
+    setProgress('preparing');
     setError(null);
     try {
-      const txHash = await invokeSubmitClaim(claimant, submitPolicyId);
-      if (cancelledRef.current) return { error: null };
+      const txHash = await invokeSubmitClaim(claimant, submitPolicyId, (stage) => {
+        if (!isStale()) setProgress(stage);
+      });
+      if (isStale()) return { error: null };
+      setProgress('recording');
 
       // The claim is already final on-chain at this point; the backend still
       // needs to be told about it or the claim never shows up in the UI, which
@@ -139,26 +161,30 @@ export function useClaim(policyId?: string) {
           'warning',
         );
       }
+      if (isStale()) return { error: null };
 
       setClaimId(txHash);
       setStep('polling');
+      setProgress('processing');
       return { error: null };
     } catch (err) {
-      if (cancelledRef.current) return { error: null };
+      if (isStale()) return { error: null };
       const errorMsg = toUserMessage(err);
       setError(errorMsg);
       setStep('error');
+      setProgress(null);
       return { error: errorMsg };
     }
   }, [showToast]);
 
   const reset = useCallback(() => {
-    cancelledRef.current = true;
+    submitGenRef.current++;
     setStep('idle');
     setClaimId(null);
     setClaim(null);
     setError(null);
+    setProgress(null);
   }, []);
 
-  return { step, claimId, claim, error, submit, reset };
+  return { step, progress, claimId, claim, error, submit, reset };
 }

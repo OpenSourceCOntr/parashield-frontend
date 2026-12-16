@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { STORAGE_KEYS } from '@/lib/storageKeys';
 
 type Theme = 'dark' | 'light';
 
@@ -10,16 +11,19 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
-const STORAGE_KEY = 'ps_theme';
+const STORAGE_KEY = STORAGE_KEYS.theme;
 
+// Read once per provider mount: useState's lazy initializer calls this only
+// on the first render of each ThemeProvider (#732). There is deliberately no
+// module-level cache (#905) — it outlived unmount/remount (tests, Next.js
+// error recovery) and restored a stale theme after localStorage changed.
 function getInitialTheme(): Theme {
   if (typeof window === 'undefined') return 'dark';
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === 'light' || stored === 'dark') return stored;
   } catch { /* ignore */ }
-  if (window.matchMedia?.('(prefers-color-scheme: light)').matches) return 'light';
-  return 'dark';
+  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

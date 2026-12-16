@@ -1,3 +1,5 @@
+import { STORAGE_KEYS } from './storageKeys';
+
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1';
 
@@ -57,6 +59,12 @@ export const STROOPS_PER_UNIT = 10_000_000n;
 // This prevents dust deposits that may round to 0 or be rejected by the pool contract.
 export const MIN_DEPOSIT_STROOPS = 100_000n;
 
+// Minimum withdrawal: 0.01 LP shares (100,000 stroops), matching the deposit
+// floor so dust withdrawals that round to 0 USDC or fail on chain are blocked
+// client-side. A holder whose entire balance is below this can still withdraw
+// all of it, so small positions are never stuck.
+export const MIN_WITHDRAW_STROOPS = 100_000n;
+
 const _CONTRACT_RE = /^C[A-Z2-7]{55}$/;
 
 function validateContractId(envKey: string, label: string): string {
@@ -85,15 +93,15 @@ export const CLAIMS_CONTRACT_ID =
 
 /**
  * Warn (never throw) if a required contract ID is missing or malformed.
- * Call once at app startup (e.g. from layout.tsx) so misconfiguration is
- * loudly logged instead of surfacing silently deep in a purchase/claim flow.
+ * Called once at app startup by `ConfigValidator` (rendered in layout.tsx) so
+ * misconfiguration is loudly logged instead of surfacing silently deep in a
+ * purchase/claim flow.
  *
- * Deliberately non-fatal (#454): `layout.tsx` evaluates this at module load,
- * which Next.js also runs during `next build` to statically analyze routes --
- * throwing here previously crashed the entire build (and blocked preview
- * deployments and local dev) whenever contract-ID env vars weren't set,
- * which is expected for those environments. Logging keeps genuine
- * misconfiguration visible in server logs without blocking the build.
+ * Deliberately non-fatal (#454): throwing here once crashed the entire build
+ * (and blocked preview deployments and local dev) whenever contract-ID env
+ * vars weren't set, which is expected for those environments. It no longer
+ * runs at module load (#931), so `next build` doesn't repeat the errors for
+ * every statically generated route; it logs in the browser console instead.
  */
 export function validateConfig(): void {
   for (const [envKey, label] of [
@@ -138,10 +146,11 @@ export const STATUS_COLOURS: Record<PolicyStatus | ClaimStatus, string> = {
   Rejected:   'red',
 };
 
-export const WALLET_STORAGE_KEY   = 'ps_wallet_id';
-export const ADDRESS_STORAGE_KEY  = 'ps_wallet_address';
-export const NETWORK_STORAGE_KEY  = 'ps_wallet_network';
-export const AUTH_TOKEN_STORAGE_KEY = 'ps_auth_token';
+// Defined in the storage-key registry; re-exported for existing callers.
+export const WALLET_STORAGE_KEY     = STORAGE_KEYS.walletId;
+export const ADDRESS_STORAGE_KEY    = STORAGE_KEYS.walletAddress;
+export const NETWORK_STORAGE_KEY    = STORAGE_KEYS.walletNetwork;
+export const AUTH_TOKEN_STORAGE_KEY = STORAGE_KEYS.authToken;
 
 export const TOAST_DEFAULT_DURATION_MS = 4000;
 export const COPY_FEEDBACK_DURATION_MS  = 2000;
@@ -150,3 +159,21 @@ export const ORACLE_REFRESH_INTERVAL_MS = 60_000;
 export const CLAIMS_REFRESH_INTERVAL_MS = 15_000;
 export const CLAIM_POLL_INTERVAL_MS    = 3000;
 export const CLAIM_POLL_MAX_ATTEMPTS   = 20;
+
+/**
+ * Hard input length caps (#736). Enforced both via `maxLength` on the field
+ * and in submit-time validation, so a paste or programmatic set cannot smuggle
+ * unbounded strings into the UI or API.
+ */
+export const MAX_INPUT_LENGTHS = {
+  /** Search queries. */
+  search: 80,
+  /** Short free-text labels (wallet label, policy label). */
+  label: 64,
+  /** Flight numbers / PNR-style references. */
+  reference: 16,
+  /** Oracle parameter strings like "rainfall:1.5,36.8:2026-06". */
+  oracleParams: 64,
+  /** Numeric amount strings (covers "123456.78" with headroom). */
+  amount: 16,
+} as const;

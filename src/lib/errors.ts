@@ -1,3 +1,5 @@
+import { devError } from './devConsole';
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -67,19 +69,39 @@ export function isApiError(err: unknown): err is ApiError {
   return err instanceof ApiError;
 }
 
+// Maps known backend error codes to friendly, user-safe strings.
+const FRIENDLY_API_MESSAGES: Record<string, string> = {
+  validation_error: 'Some of the information you provided is invalid. Please check your inputs and try again.',
+  invalid_input: 'Some of the information you provided is invalid. Please check your inputs and try again.',
+  not_found: 'The requested resource could not be found.',
+  unauthorized: 'You are not authorised to perform this action.',
+  forbidden: 'You do not have permission to perform this action.',
+  conflict: 'This action conflicts with existing data. Please refresh and try again.',
+  rate_limited: 'Too many requests. Please wait a moment and try again.',
+  insufficient_funds: 'Insufficient funds to complete this transaction.',
+  policy_not_active: 'This policy is not currently active.',
+  coverage_expired: 'Your coverage has expired. Please renew to continue.',
+};
+
 export function toUserMessage(err: unknown): string {
   if (err instanceof ApiError) {
     // 5xx bodies can carry internal error text (stack traces, DB errors)
     // that isn't meant for end users — show a generic message instead.
     if (err.status >= 500) return 'Something went wrong on our end. Please try again shortly.';
-    return err.message;
+
+    // 4xx: map known codes to friendly text; never surface raw API messages.
+    if (err.code && FRIENDLY_API_MESSAGES[err.code]) {
+      return FRIENDLY_API_MESSAGES[err.code];
+    }
+    devError('ApiError 4xx raw message (not shown to user):', err.message, { status: err.status, code: err.code });
+    return 'Request failed. Please try again.';
   }
   if (err instanceof WalletError) return err.message;
   // Checked before ContractError (its base): the message already explains the
   // situation in user terms and needs no "Contract call failed" prefix.
   if (err instanceof StateArchivedError) return err.message;
   if (err instanceof ContractError) {
-    if (err.details !== undefined) console.error('ContractError details:', err.details);
+    if (err.details !== undefined) devError('ContractError details:', err.details);
     return `Contract call failed: ${err.message}`;
   }
   if (err instanceof Error) return err.message;

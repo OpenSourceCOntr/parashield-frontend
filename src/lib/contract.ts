@@ -361,13 +361,9 @@ export async function invokeBuyPolicy(
     const signedXdr    = await signTransaction(assembledXdr);
     const signedTx     = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
     onProgress?.('submitting');
-    const submitResult = await getRpc().sendTransaction(signedTx);
-
-    if (submitResult.status === 'ERROR') {
-      throw new ContractError('Transaction rejected by the network.', submitResult.hash, submitResult.errorResult);
-    }
+    const hash = await submitWithRetry(signedTx, 'Transaction rejected by the network.');
     onProgress?.('confirming');
-    const txHash = await confirmTransaction(submitResult.hash);
+    const txHash = await confirmTransaction(hash);
     invalidatePolicyCache(); // #730 — the new policy must not be masked by cached reads
     return { txHash, signedXdr };
   });
@@ -414,13 +410,9 @@ async function submitClaimOnce(
   const signedXdr    = await signTransaction(assembled.toXDR());
   const signedTx     = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
   onProgress?.('submitting');
-  const submitResult = await rpc.sendTransaction(signedTx);
-
-  if (submitResult.status === 'ERROR') {
-    throw new ContractError('Claim transaction rejected by the network.', submitResult.hash, submitResult.errorResult);
-  }
+  const hash = await submitWithRetry(signedTx, 'Claim transaction rejected by the network.');
   onProgress?.('confirming');
-  return confirmTransaction(submitResult.hash);
+  return confirmTransaction(hash);
 }
 
 /**
@@ -499,11 +491,6 @@ export async function submitSignedTransaction(
 ): Promise<string> {
   const rpc          = getRpc();
   const signedTx     = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
-  const submitResult = await rpc.sendTransaction(signedTx);
-
-  if (submitResult.status === 'ERROR') {
-    throw new ContractError('Transaction rejected by the network.', submitResult.hash, submitResult.errorResult);
-  }
-
-  return confirmTransaction(submitResult.hash, confirmTimeoutMs);
+  const hash = await submitWithRetry(signedTx, 'Transaction rejected by the network.');
+  return confirmTransaction(hash, confirmTimeoutMs);
 }

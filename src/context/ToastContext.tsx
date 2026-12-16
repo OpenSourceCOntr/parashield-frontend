@@ -3,6 +3,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useRef,
   useState,
   useCallback,
@@ -69,15 +70,29 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       ? duration + A11Y_EXTRA_DURATION_MS
       : duration;
 
+    // Generate id outside the updater: Strict Mode double-invokes updaters, so
+    // placing createToastId() (or setTimeout) inside would create two timers
+    // for one toast and leak the first (#1004).
+    const id = createToastId();
     setToasts((prev: Toast[]) => {
       if (prev.some((t) => t.message === message)) return prev;
-      const id = createToastId();
-      if (effectiveDuration > 0) {
-        timers.current.set(id, setTimeout(() => dismiss(id), effectiveDuration));
-      }
       return [...prev, { id, message, variant, duration: effectiveDuration }];
     });
-  }, [dismiss]);
+  }, []);
+
+  // Arm auto-dismiss timers in an effect so the scheduling happens after the
+  // commit, never inside a setState updater. The timers.current.has() guard
+  // prevents double-arming when React Strict Mode runs effects twice (#1004).
+  useEffect(() => {
+    for (const toast of toasts) {
+      if (timers.current.has(toast.id)) continue;
+      if (!toast.duration || toast.duration <= 0) continue;
+      timers.current.set(
+        toast.id,
+        setTimeout(() => dismiss(toast.id), toast.duration),
+      );
+    }
+  }, [toasts, dismiss]);
 
   return (
     <ToastContext.Provider value={{ toasts, show, dismiss }}>

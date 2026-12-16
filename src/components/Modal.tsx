@@ -119,7 +119,16 @@ export function Modal({ open, onClose, title, children, maxWidth = 'max-w-md', d
 
     return () => {
       cancelAnimationFrame(raf);
-      triggerRef.current?.focus();
+      // If the trigger was removed from the DOM (e.g. a list re-render while
+      // the modal was open), calling focus() on it drops focus to <body> with
+      // no announcement (#1012). Fall back to the <main> landmark instead.
+      if (triggerRef.current?.isConnected) {
+        triggerRef.current.focus();
+      } else {
+        const fallback =
+          document.querySelector<HTMLElement>('main') ?? document.body;
+        fallback.focus();
+      }
     };
   }, [open]);
 

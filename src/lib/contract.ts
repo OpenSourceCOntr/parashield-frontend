@@ -218,7 +218,16 @@ export async function simulateContractCall(
     .setTimeout(30)
     .build();
 
-  const result = await rpc.simulateTransaction(tx);
+  let result: Awaited<ReturnType<typeof rpc.simulateTransaction>>;
+  try {
+    result = await rpc.simulateTransaction(tx);
+  } catch (err) {
+    throw new ContractError(
+      'Network error — unable to reach the RPC node. Please check your connection and try again.',
+      undefined,
+      err,
+    );
+  }
   if (StellarRpc.Api.isSimulationError(result)) {
     throw new ContractError('Simulation failed. The transaction could not be processed.', undefined, result.error);
   }

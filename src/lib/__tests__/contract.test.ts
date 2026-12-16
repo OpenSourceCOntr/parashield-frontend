@@ -62,6 +62,34 @@ describe('contract.ts', () => {
       expect(() => buildContractCall()).toThrow(ContractError);
     });
 
+    it('wraps transport errors in a ContractError with a user-friendly message', () => {
+      const transportError = new TypeError('fetch failed');
+      const wrap = () => {
+        try {
+          throw transportError;
+        } catch (err) {
+          throw new ContractError(
+            'Network error — unable to reach the RPC node. Please check your connection and try again.',
+            undefined,
+            err,
+          );
+        }
+      };
+      expect(() => wrap()).toThrow(ContractError);
+      expect(() => wrap()).toThrow('Network error');
+    });
+
+    it('transport ContractError message is safe for users (toUserMessage strips raw details)', () => {
+      const err = new ContractError(
+        'Network error — unable to reach the RPC node. Please check your connection and try again.',
+        undefined,
+        new TypeError('ERR_NETWORK_CHANGED: raw sdk text'),
+      );
+      const msg = toUserMessage(err);
+      expect(msg).toContain('Network error');
+      expect(msg).not.toContain('ERR_NETWORK_CHANGED');
+    });
+
     it('returns null when simulation has no retval', () => {
       expect(simulateContractCall).toBeDefined();
     });

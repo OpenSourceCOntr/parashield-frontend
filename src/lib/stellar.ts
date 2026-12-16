@@ -44,6 +44,15 @@ function getKit(): StellarWalletsKit {
 export async function connectWallet(): Promise<WalletConnection> {
   const kit = getKit();
   return new Promise<WalletConnection>((resolve, reject) => {
+    // Guard against double-settle (#990): onClosed can fire after onWalletSelected
+    // has already resolved (or rejected), so we only honour the first outcome.
+    let settled = false;
+    const settle = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      fn();
+    };
+
     kit.openModal({
       modalTitle: 'Connect your wallet',
       onWalletSelected: async (option: ISupportedWallet) => {
@@ -59,12 +68,12 @@ export async function connectWallet(): Promise<WalletConnection> {
             networkPassphrase = net.networkPassphrase ?? net.network ?? null;
             if (net.network) storage.setSession(NETWORK_STORAGE_KEY, net.networkPassphrase ?? net.network);
           } catch { /* network read is best-effort */ }
-          resolve({ address, networkPassphrase });
+          settle(() => resolve({ address, networkPassphrase }));
         } catch (err) {
-          reject(new WalletError('Wallet connection failed', err));
+          settle(() => reject(new WalletError('Wallet connection failed', err)));
         }
       },
-      onClosed: () => reject(new WalletError('Wallet modal closed')),
+      onClosed: () => settle(() => reject(new WalletError('Wallet modal closed'))),
     });
   });
 }

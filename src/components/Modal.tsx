@@ -4,6 +4,18 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverflow } from '@/hooks/useModalOverflow';
 
+// Module-level stack of open modal ids. The last entry is the topmost modal;
+// only it should handle Escape so nested modals don't all close at once (#1011).
+const openModalStack: string[] = [];
+function pushModal(id: string) { openModalStack.push(id); }
+function popModal(id: string) {
+  const idx = openModalStack.lastIndexOf(id);
+  if (idx !== -1) openModalStack.splice(idx, 1);
+}
+function isTopmostModal(id: string) {
+  return openModalStack[openModalStack.length - 1] === id;
+}
+
 interface ModalProps {
   open:     boolean;
   onClose:  () => void;
@@ -21,6 +33,7 @@ export function Modal({ open, onClose, title, children, maxWidth = 'max-w-md', d
   const dialogRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const modalId = useId();
   const { lock, unlock } = useModalOverflow();
 
   // Track mount state and animation visibility
@@ -50,11 +63,23 @@ export function Modal({ open, onClose, title, children, maxWidth = 'max-w-md', d
     }
   };
 
+  // Track this modal in the global stack so only the topmost handles Escape (#1011).
+  useEffect(() => {
+    if (!open) return;
+    pushModal(modalId);
+    return () => popModal(modalId);
+  }, [open, modalId]);
+
   // Keyboard handling (Escape, Tab trap)
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+      if (e.key === 'Escape') {
+        if (!isTopmostModal(modalId)) return;
+        e.stopPropagation();
+        onClose();
+        return;
+      }
       if (e.key !== 'Tab' || !dialogRef.current) return;
 
       const focusable = Array.from(
@@ -74,7 +99,7 @@ export function Modal({ open, onClose, title, children, maxWidth = 'max-w-md', d
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [open, onClose]);
+  }, [open, onClose, modalId]);
 
   // Lock body scroll
   useEffect(() => {

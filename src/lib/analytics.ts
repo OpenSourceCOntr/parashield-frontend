@@ -26,6 +26,8 @@ interface BufferedEvent {
    * attribute every buffered pageview to the last URL.
    */
   properties: EventProperties;
+  /** Set for '$pageview' events; absent for named track() events. */
+  url?: string;
 }
 
 // PostHog's loaded callback can take hundreds of ms to fire (and Analytics.tsx
@@ -38,8 +40,21 @@ interface BufferedEvent {
 const MAX_BUFFERED_EVENTS = 50;
 
 let posthogReady = false;
-let bufferedPageviews: BufferedPageview[] = [];
+let eventQueue: BufferedEvent[] = [];
 let bufferOverflowWarned = false;
+
+function enqueue(buffered: BufferedEvent): void {
+  if (eventQueue.length >= MAX_BUFFERED_EVENTS) {
+    if (!bufferOverflowWarned) {
+      bufferOverflowWarned = true;
+      console.warn(
+        `[analytics] PostHog has not loaded; buffered ${MAX_BUFFERED_EVENTS} events and is now dropping further events.`,
+      );
+    }
+    return;
+  }
+  eventQueue.push(buffered);
+}
 
 export function setPostHogReady(ready: boolean): void {
   posthogReady = ready;
@@ -47,8 +62,8 @@ export function setPostHogReady(ready: boolean): void {
 
   // Drain before capturing so a throwing capture() can't replay entries that
   // were already sent on a subsequent call.
-  const pending = bufferedPageviews;
-  bufferedPageviews = [];
+  const pending = eventQueue;
+  eventQueue = [];
   bufferOverflowWarned = false;
   for (const { properties, url } of pending) {
     posthog.capture('$pageview', {
@@ -65,16 +80,16 @@ function truncateWalletAddress(address?: string): string | undefined {
 
 export function track(event: EventName, properties?: EventProperties): void {
   if (typeof window === 'undefined') return;
-  
+
   const sanitizedProperties = { ...properties };
   if (sanitizedProperties.wallet && typeof sanitizedProperties.wallet === 'string') {
     sanitizedProperties.wallet = truncateWalletAddress(sanitizedProperties.wallet);
   }
-  
+
   if (process.env.NODE_ENV === 'development') {
     console.debug('[analytics]', event, sanitizedProperties);
   }
-  
+
   if (posthogReady) {
     posthog.capture(event, sanitizedProperties);
     return;
@@ -84,11 +99,11 @@ export function track(event: EventName, properties?: EventProperties): void {
 
 export function page(name: string, properties?: EventProperties): void {
   if (typeof window === 'undefined') return;
-  
+
   if (process.env.NODE_ENV === 'development') {
     console.debug('[analytics:page]', name, properties);
   }
-  
+
   if (posthogReady) {
     posthog.capture('$pageview', {
       $current_url: window.location.href,
@@ -97,19 +112,16 @@ export function page(name: string, properties?: EventProperties): void {
     return;
   }
 
-  if (bufferedPageviews.length >= MAX_BUFFERED_PAGEVIEWS) {
-    // Keep the oldest, drop the newest: the queue only ever fills when PostHog
-    // never loads, in which case the entry navigations matter most. Say so
-    // once per fill rather than dropping silently (#926).
+  if (eventQueue.length >= MAX_BUFFERED_EVENTS) {
     if (!bufferOverflowWarned) {
       bufferOverflowWarned = true;
       console.warn(
-        `[analytics] PostHog has not loaded; buffered ${MAX_BUFFERED_PAGEVIEWS} pageviews and is now dropping further pageviews.`,
+        `[analytics] PostHog has not loaded; buffered ${MAX_BUFFERED_EVENTS} pageviews and is now dropping further pageviews.`,
       );
     }
     return;
   }
-  bufferedPageviews.push({ properties, url: window.location.href });
+  eventQueue.push({ event: '$pageview', properties: properties ?? {}, url: window.location.href });
 }
 
 // Last route a pageview was recorded for (#711). The route-change effect is the

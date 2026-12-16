@@ -16,13 +16,19 @@ export function safeBigInt(value: string | bigint | null | undefined): bigint {
  * value for a specific call site, round at that call site instead of
  * changing this shared truncation behavior.
  */
-export function stroopsToDisplay(stroops: string | bigint | null | undefined, decimals = 2): string {
+export function stroopsToDisplay(
+  stroops: string | bigint | number | null | undefined,
+  decimals = 2,
+): string {
   if (stroops === null || stroops === undefined) return '—';
   if (typeof stroops === 'string') {
     const trimmed = stroops.trim();
     if (trimmed === '' || !/^-?\d+$/.test(trimmed)) return '—';
   }
-  const n = BigInt(stroops as string | bigint);
+  // BigInt() throws a RangeError for a non-integer number (1.5, NaN,
+  // Infinity); treat those like the invalid strings above (#924).
+  if (typeof stroops === 'number' && !Number.isInteger(stroops)) return '—';
+  const n = BigInt(stroops);
   const negative = n < 0n;
   const abs = negative ? -n : n;
   const whole = abs / STROOPS_PER_UNIT;
@@ -44,8 +50,21 @@ export function displayToStroops(display: string): bigint {
   return BigInt(whole) * STROOPS_PER_UNIT + BigInt(fracPadded || '0');
 }
 
-export function formatUSDC(stroops: string | bigint, showSymbol = true): string {
+/** Placeholder returned for a missing or unparseable amount. */
+export const MISSING_AMOUNT = '—';
+
+/**
+ * Formats a stroop amount as USDC with 2 decimals (truncated, see
+ * stroopsToDisplay), e.g. `"1.50 USDC"`.
+ *
+ * Contract (#937): zero is a real amount and renders `"0.00 USDC"`; `null`,
+ * `undefined` and unparseable input render `MISSING_AMOUNT` (`'—'`) with no
+ * symbol, so "no data" never looks like a priced value such as `"— USDC"`.
+ * Callers no longer need their own `!= null ? formatUSDC(x) : '—'` guard.
+ */
+export function formatUSDC(stroops: string | bigint | null | undefined, showSymbol = true): string {
   const value = stroopsToDisplay(stroops, 2);
+  if (value === MISSING_AMOUNT) return MISSING_AMOUNT;
   return showSymbol ? `${value} USDC` : value;
 }
 
@@ -63,7 +82,15 @@ export function formatDate(epochSeconds: number | null | undefined): string {
   });
 }
 
-export function formatDateTime(epochSeconds: number | null | undefined): string {
+/**
+ * Formats an epoch-seconds timestamp in the viewer's local timezone.
+ * Pass `{ withTimeZone: true }` to append the zone abbreviation (e.g. "BST",
+ * "GMT+1") so users can't mistake local time for UTC (#497).
+ */
+export function formatDateTime(
+  epochSeconds: number | null | undefined,
+  { withTimeZone = false }: { withTimeZone?: boolean } = {},
+): string {
   if (epochSeconds == null) return '—';
   return new Date(epochSeconds * 1000).toLocaleString('en-GB', {
     day: '2-digit',
@@ -71,7 +98,54 @@ export function formatDateTime(epochSeconds: number | null | undefined): string 
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    ...(withTimeZone && { timeZoneName: 'short' }),
   });
+}
+
+/** Full UTC representation of an epoch-seconds timestamp, for tooltips. */
+export function formatUtcDateTime(epochSeconds: number | null | undefined): string {
+  if (epochSeconds == null) return '—';
+  return new Date(epochSeconds * 1000).toUTCString();
+}
+
+/*
+ * Timezone handling (#778)
+ *
+ * - Instants (policy start/end, oracle readings, claim timestamps) are epoch
+ *   seconds, i.e. UTC. Store and compare them as-is; render them with
+ *   `formatDate` / `formatDateTime`, which use the viewer's local timezone.
+ * - Calendar dates from `<input type="date">` are "YYYY-MM-DD" strings with no
+ *   timezone. Never derive one with `toISOString()` (that is the *UTC* day, so
+ *   for anyone ahead of UTC it is yesterday until mid-morning) and never parse
+ *   one with `new Date(value)` and read it back with local getters. Use
+ *   `toDateInputValue` to get the viewer's local day, and `dateInputToEpoch`
+ *   to normalise a picked date to UTC midnight for storage/comparison.
+ */
+
+/** The calendar day of `date` in the viewer's local timezone, as "YYYY-MM-DD". */
+export function toDateInputValue(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Normalises a "YYYY-MM-DD" date-input value to epoch seconds at UTC
+ * midnight, so the same picked day stores identically in every timezone.
+ * Returns null for anything that isn't a real calendar date.
+ */
+export function dateInputToEpoch(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const [, y, m, d] = match.map(Number);
+  const ms = Date.UTC(y, m - 1, d);
+  const check = new Date(ms);
+  // Reject rollovers like 2026-02-31 → 2026-03-03.
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+    return null;
+  }
+  return ms / 1000;
 }
 
 export function basisPointsToPercent(bps: number, decimals = 2): string {

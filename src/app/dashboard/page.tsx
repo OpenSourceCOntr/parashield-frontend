@@ -23,15 +23,17 @@ export default function DashboardPage() {
   const { show: showToast } = useToast();
   const [recentClaims, setRecentClaims] = useState<Claim[]>([]);
   const [claimsLoading, setClaimsLoading] = useState(false);
+  const [claimsError, setClaimsError] = useState<string | null>(null);
 
   const loadRecentClaims = useCallback(async () => {
     if (!address) return;
     setClaimsLoading(true);
+    setClaimsError(null);
     try {
       const data = await fetchUserClaims(address);
       setRecentClaims(data.slice(0, 5));
-    } catch {
-      // silently ignore — non-critical
+    } catch (err) {
+      setClaimsError(err instanceof Error ? err.message : "Failed to load recent claims.");
     } finally {
       setClaimsLoading(false);
     }
@@ -159,6 +161,16 @@ export default function DashboardPage() {
         {claimsLoading ? (
           <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-6">
             <Skeleton className="h-40 w-full" />
+          </div>
+        ) : claimsError ? (
+          <div className="rounded-2xl border border-red-500/20 bg-red-500/5 p-6 text-center">
+            <p className="text-sm text-red-400 mb-3">{claimsError}</p>
+            <button
+              onClick={() => void loadRecentClaims()}
+              className="rounded-xl bg-teal-500 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-400 transition-colors"
+            >
+              Retry
+            </button>
           </div>
         ) : recentClaims.length === 0 ? (
           <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-center text-sm text-gray-400">
